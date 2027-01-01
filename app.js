@@ -306,7 +306,17 @@
         }
         if (!response.ok) throw new Error(`Google Apps Script вернул HTTP ${response.status}`);
         if (result && result.ok === false) throw new Error(String(result.error || 'Не удалось сохранить данные в Google Sheets'));
+        if (!result || result.ok !== true) {
+            throw new Error('Сервер не подтвердил сохранение: в ответе отсутствует ok: true.');
+        }
         return result;
+    }
+
+    function reportSyncFailure(error) {
+        const reason = error && error.message ? ` ${error.message}` : '';
+        document.getElementById('save-status').textContent =
+            `Сохранено локально, но Google Sheets не подтвердили сохранение.${reason}`;
+        showToast('Не удалось сохранить в Google Sheets');
     }
 
     function showToast(message) {
@@ -352,6 +362,8 @@
         } else if (legacyApiReady) {
             document.getElementById('save-status').textContent =
                 'Локальная копия сохранена; для синхронизации объектов и прайса обновите Apps Script.';
+        } else {
+            reportSyncFailure(new Error('Нет подтверждённого подключения к серверу.'));
         }
     }
 
@@ -393,9 +405,9 @@
             } : null
         };
         syncQueue = syncQueue.then(() => postToSheets(payload)).then(() => {
-            document.getElementById('save-status').textContent = 'Сохранено на устройстве; запрос синхронизации отправлен.';
+            document.getElementById('save-status').textContent = 'Сохранено на устройстве и подтверждено Google Sheets.';
         }).catch(error => {
-            document.getElementById('save-status').textContent = 'Локальная копия сохранена, отправить изменения в Google Sheets не удалось.';
+            reportSyncFailure(error);
             console.error('Unable to send calculator data to Google Sheets:', error);
         });
     }
@@ -408,7 +420,7 @@
             delta: change.delta
         };
         syncQueue = syncQueue.then(() => postToSheets(payload)).catch(error => {
-            document.getElementById('save-status').textContent = 'Локальная копия сохранена, отправить изменение в Google Sheets не удалось.';
+            reportSyncFailure(error);
             console.error('Unable to send legacy calculator update:', error);
         });
     }
