@@ -85,6 +85,8 @@ The app works without a network connection to Sheets and keeps its state locally
 
 On user changes, writes are sent as `action: "saveState"` with `catalog` and `objects` arrays in the same shape, plus an optional `historyEntry` using `date`, `object`, `name`, `change`, and `total`. Object entries also include `status` (`Активный` or `Архив`) and the `archived` flag. The endpoint must implement this POST contract to sync changes; loading data does not trigger a write.
 
+The configured endpoint requires an access key. The app prompts for it on first launch, stores it in the browser's `localStorage` (separate from calculator data), sends it as the `key` query parameter for GET requests and as the `key` property for POST requests, and offers **Сменить ключ** in the header. Do not put the secret key in `app-config.js` or commit it.
+
 The spreadsheet uses the tabs `Прайс` (`ID`, `Наименование работ`, `Ед.`, `Цена с НДС 12%`), `Объекты` (`ID объекта`, `Название`, `Заметка`, `Статус`, `Позиции (JSON)`, `Обновлено`), and `История` (`Дата`, `Объект`, `Наименование`, `Изменение`, `Итоговое кол-во`). The endpoint translates these columns into the JSON fields above. Keep the endpoint URL in `app-config.js`; opening its `?type=app` URL should return JSON with `ok: true` and the three arrays.
 
 The following sample is an alternative standalone v2 Apps Script for a separate spreadsheet using its own English-named tabs and schema. It does not match the configured Russian-tab endpoint above.

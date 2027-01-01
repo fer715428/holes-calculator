@@ -45,6 +45,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .app-shell { max-width: 720px; margin: 0 auto; padding-bottom: 136px; }
 .app-header { display: flex; justify-content: space-between; align-items: center; min-height: 58px; margin: 4px 2px 14px; }
+.header-actions { display: flex; align-items: center; gap: 7px; }
+.access-key-button { min-height: 36px; padding: 0 9px; font-size: 12px; }
 .eyebrow { margin: 0 0 2px; color: var(--hint); font-size: 10px; font-weight: 750; letter-spacing: .12em; }
 h1 { margin: 0; font-size: clamp(20px, 5vw, 25px); line-height: 1.2; }
 h2 { margin: 0; font-size: 19px; line-height: 1.25; }
@@ -153,6 +155,9 @@ textarea.text-field { resize: vertical; }
 .dialog::backdrop { background: #0007; backdrop-filter: blur(2px); }
 .dialog h2 { margin: 0 0 18px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.access-key-dialog .muted { margin: -8px 0 16px; }
+.access-key-error { margin: 10px 0 0; color: var(--danger); font-size: 13px; }
+.access-key-dialog .dialog-actions .button { min-width: 112px; }
 .receipt-text { min-height: 190px; resize: vertical; }
 .toast { position: fixed; z-index: 8; bottom: 92px; left: 50%; max-width: calc(100% - 36px); padding: 10px 14px; border-radius: 99px; background: var(--app-fg); color: var(--app-bg); font-size: 13px; text-align: center; opacity: 0; pointer-events: none; transform: translate(-50%, 8px); transition: opacity .18s ease, transform .18s ease; }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }

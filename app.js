@@ -4,6 +4,7 @@
     const CONFIG = window.HOLE_CALCULATOR_CONFIG || {};
     const SCRIPT_URL = String(CONFIG.scriptUrl || '').trim();
     const STORAGE_KEY = 'holes-calculator-mini-app-v1';
+    const ACCESS_KEY_STORAGE_KEY = 'holes-calculator-access-key-v1';
     const telegram = window.Telegram && window.Telegram.WebApp;
     const isTelegramLaunch = Boolean(telegram && typeof telegram.initData === 'string' && telegram.initData.length);
     const locale = CONFIG.locale || 'ru-RU';
@@ -94,6 +95,16 @@
     let toastTimer = 0;
     let resolveConfirmation = null;
     let state = defaultState();
+    let accessKey = readStoredAccessKey();
+
+    function readStoredAccessKey() {
+        try {
+            return localStorage.getItem(ACCESS_KEY_STORAGE_KEY) || '';
+        } catch (error) {
+            console.error('Unable to read the Google Sheets access key:', error);
+            return '';
+        }
+    }
 
     function normalizeItem(item, index) {
         const name = String(item && item.name || '').trim();
@@ -211,6 +222,93 @@
         banner.hidden = false;
     }
 
+    function isUnauthorizedPayload(payload) {
+        return Boolean(payload && payload.ok === false && /unauthorized/i.test(String(payload.error || '')));
+    }
+
+    function updateAccessKeyButton() {
+        const button = document.getElementById('access-key-button');
+        button.textContent = accessKey ? 'Сменить ключ' : 'Ввести ключ';
+        button.disabled = syncing;
+        button.setAttribute('aria-label', accessKey ? 'Сменить ключ доступа' : 'Ввести ключ доступа');
+    }
+
+    function openAccessKeyDialog(message, errorMessage) {
+        document.getElementById('access-key-message').textContent = message || 'Введите ключ, выданный владельцем таблицы.';
+        const error = document.getElementById('access-key-error');
+        error.textContent = errorMessage || '';
+        error.hidden = !errorMessage;
+        const input = document.getElementById('access-key-input');
+        input.value = '';
+        const dialog = document.getElementById('access-key-dialog');
+        if (typeof dialog.showModal === 'function' && !dialog.open) dialog.showModal();
+        else dialog.setAttribute('open', '');
+        setTimeout(() => input.focus(), 0);
+    }
+
+    function closeAccessKeyDialog() {
+        const dialog = document.getElementById('access-key-dialog');
+        if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+        else dialog.removeAttribute('open');
+        document.getElementById('access-key-input').value = '';
+    }
+
+    function storeAccessKey(key) {
+        try {
+            localStorage.setItem(ACCESS_KEY_STORAGE_KEY, key);
+            accessKey = key;
+            updateAccessKeyButton();
+            return true;
+        } catch (error) {
+            console.error('Unable to save the Google Sheets access key:', error);
+            return false;
+        }
+    }
+
+    function forgetAccessKey() {
+        accessKey = '';
+        apiReady = false;
+        legacyApiReady = false;
+        try {
+            localStorage.removeItem(ACCESS_KEY_STORAGE_KEY);
+        } catch (error) {
+            console.error('Unable to remove the Google Sheets access key:', error);
+        }
+        updateAccessKeyButton();
+    }
+
+    function requestAccessKeyAgain() {
+        forgetAccessKey();
+        setBanner('Ключ доступа не принят. Введите правильный ключ.', 'warning');
+        openAccessKeyDialog('Сервер отклонил ключ. Введите его ещё раз.', 'Неверный ключ доступа.');
+    }
+
+    async function postToSheets(payload) {
+        const response = await fetch(SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+            body: JSON.stringify(payload)
+        });
+        if (response.status === 401) {
+            requestAccessKeyAgain();
+            throw new Error('Google Apps Script отклонил ключ доступа');
+        }
+        let result;
+        try {
+            result = await response.json();
+        } catch (error) {
+            if (!response.ok) throw new Error(`Google Apps Script вернул HTTP ${response.status}`);
+            throw new Error('Google Apps Script вернул некорректный ответ');
+        }
+        if (isUnauthorizedPayload(result)) {
+            requestAccessKeyAgain();
+            throw new Error('Google Apps Script отклонил ключ доступа');
+        }
+        if (!response.ok) throw new Error(`Google Apps Script вернул HTTP ${response.status}`);
+        if (result && result.ok === false) throw new Error(String(result.error || 'Не удалось сохранить данные в Google Sheets'));
+        return result;
+    }
+
     function showToast(message) {
         const toast = document.getElementById('toast');
         toast.textContent = message;
@@ -267,9 +365,10 @@
     }
 
     function queueRemoteSave(historyEntry) {
-        const payload = JSON.stringify({
+        const payload = {
             action: 'saveState',
             apiVersion: 2,
+            key: accessKey,
             catalog: state.items.map(item => ({
                 id: item.id,
                 name: item.name,
@@ -292,13 +391,8 @@
                 change: historyEntry.delta,
                 total: historyEntry.count
             } : null
-        });
-        syncQueue = syncQueue.then(() => fetch(SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-            body: payload
-        })).then(() => {
+        };
+        syncQueue = syncQueue.then(() => postToSheets(payload)).then(() => {
             document.getElementById('save-status').textContent = 'Сохранено на устройстве; запрос синхронизации отправлен.';
         }).catch(error => {
             document.getElementById('save-status').textContent = 'Локальная копия сохранена, отправить изменения в Google Sheets не удалось.';
@@ -307,17 +401,13 @@
     }
 
     function queueLegacyCount(change) {
-        const payload = JSON.stringify({
+        const payload = {
+            key: accessKey,
             row: change.itemIndex + 2,
             count: change.count,
             delta: change.delta
-        });
-        syncQueue = syncQueue.then(() => fetch(SCRIPT_URL, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-            body: payload
-        })).catch(error => {
+        };
+        syncQueue = syncQueue.then(() => postToSheets(payload)).catch(error => {
             document.getElementById('save-status').textContent = 'Локальная копия сохранена, отправить изменение в Google Sheets не удалось.';
             console.error('Unable to send legacy calculator update:', error);
         });
@@ -546,10 +636,20 @@
         try {
             const url = new URL(SCRIPT_URL);
             url.searchParams.set('type', 'history');
+            url.searchParams.set('key', accessKey);
             const response = await fetch(url.toString());
+            if (response.status === 401) {
+                requestAccessKeyAgain();
+                return false;
+            }
+            const payload = await response.json();
+            if (isUnauthorizedPayload(payload)) {
+                requestAccessKeyAgain();
+                return false;
+            }
             if (!response.ok) throw new Error(`Google Apps Script вернул HTTP ${response.status}`);
-            const rows = await response.json();
-            if (!Array.isArray(rows)) return;
+            const rows = payload;
+            if (!Array.isArray(rows)) return true;
             const imported = rows.map((entry, index) => normalizeHistoryEntry({
                 ...entry,
                 id: `legacy-history-${index}-${entry.date || ''}`,
@@ -564,8 +664,10 @@
                 });
                 state.history = Array.from(history.values()).slice(-300);
             }
+            return true;
         } catch (error) {
             console.warn('Legacy Google Sheets history could not be loaded:', error);
+            return true;
         }
     }
 
@@ -779,10 +881,16 @@
             setBanner('Google Sheets не настроены. Работаю с локальным хранилищем устройства.', 'warning');
             return;
         }
+        if (!accessKey) {
+            openAccessKeyDialog();
+            return;
+        }
         syncing = true;
+        updateAccessKeyButton();
         try {
             const url = new URL(SCRIPT_URL);
             url.searchParams.set('type', 'app');
+            url.searchParams.set('key', accessKey);
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 10000);
             let response;
@@ -791,15 +899,31 @@
             } finally {
                 clearTimeout(timeout);
             }
+            let payload;
+            try {
+                payload = await response.json();
+            } catch (error) {
+                if (response.status === 401) {
+                    requestAccessKeyAgain();
+                    return;
+                }
+                if (!response.ok) throw new Error(`Google Apps Script вернул HTTP ${response.status}`);
+                throw error;
+            }
+            if (isUnauthorizedPayload(payload)) {
+                requestAccessKeyAgain();
+                return;
+            }
             if (!response.ok) throw new Error(`Google Apps Script вернул HTTP ${response.status}`);
-            const payload = await response.json();
+            if (payload && payload.ok === false) throw new Error(String(payload.error || 'Apps Script отклонил запрос'));
             if (Array.isArray(payload)) {
                 legacyApiReady = true;
                 apiReady = false;
                 importLegacyRows(payload);
-                await importLegacyHistory();
+                if (await importLegacyHistory() === false) return;
                 saveLocalState();
                 render();
+                closeAccessKeyDialog();
                 return;
             }
             const remote = normalizeRemotePayload(payload);
@@ -831,6 +955,7 @@
             setBanner('', '');
             saveLocalState();
             render();
+            closeAccessKeyDialog();
         } catch (error) {
             apiReady = false;
             legacyApiReady = false;
@@ -839,9 +964,15 @@
             else if (/HTTP \d+/.test(error.message || '')) message = `Google Apps Script вернул ${error.message.match(/HTTP \d+/)[0]}.`;
             else if ((error.message || '').includes('неподдерживаемую схему')) message = error.message;
             setBanner(`${message} Работа продолжится с локальными данными.`, 'warning');
+            if (document.getElementById('access-key-dialog').open && accessKey) {
+                const error = document.getElementById('access-key-error');
+                error.textContent = `${message} Проверьте соединение и попробуйте снова.`;
+                error.hidden = false;
+            }
             console.warn('Google Sheets could not be loaded:', error);
         } finally {
             syncing = false;
+            updateAccessKeyButton();
         }
     }
 
@@ -974,11 +1105,39 @@
         await loadSheets();
         if (apiReady) showToast('Данные обновлены');
     });
+    document.getElementById('access-key-button').addEventListener('click', () => {
+        forgetAccessKey();
+        setBanner('', '');
+        openAccessKeyDialog('Введите новый ключ доступа.');
+    });
+    document.getElementById('access-key-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const key = document.getElementById('access-key-input').value.trim();
+        const error = document.getElementById('access-key-error');
+        if (!key) {
+            error.textContent = 'Введите ключ доступа.';
+            error.hidden = false;
+            return;
+        }
+        if (!storeAccessKey(key)) {
+            error.textContent = 'Не удалось сохранить ключ на устройстве. Проверьте настройки браузера.';
+            error.hidden = false;
+            return;
+        }
+        const submit = document.getElementById('access-key-submit');
+        submit.disabled = true;
+        try {
+            await loadSheets();
+        } finally {
+            submit.disabled = false;
+        }
+    });
 
     initializeTelegram();
     document.title = String(CONFIG.title || 'Калькулятор отверстий');
     document.getElementById('app-title').textContent = document.title;
     document.getElementById('total-label').textContent = String(CONFIG.totalLabel || 'Итого по объекту');
+    updateAccessKeyButton();
     loadLocalState();
     if (!hadLocalState && !state.items.length && seedItems.length) state.items = seedItems;
     render();

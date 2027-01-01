@@ -17,7 +17,10 @@
                 <p class="eyebrow">РАСЧЁТ РАБОТ</p>
                 <h1 id="app-title">Калькулятор отверстий</h1>
             </div>
-            <span id="telegram-badge" class="telegram-badge" hidden>Telegram</span>
+            <div class="header-actions">
+                <span id="telegram-badge" class="telegram-badge" hidden>Telegram</span>
+                <button id="access-key-button" class="button button-secondary access-key-button" type="button">Ввести ключ</button>
+            </div>
         </header>
 
         <div id="status-banner" class="status-banner" role="status" aria-live="polite" hidden></div>
@@ -136,6 +139,19 @@
             <button id="receipt-close" class="button button-secondary" type="button">Закрыть</button>
             <button id="receipt-copy" class="button button-primary" type="button">Копировать</button>
         </div>
+    </dialog>
+
+    <dialog id="access-key-dialog" class="dialog access-key-dialog" aria-labelledby="access-key-title">
+        <form id="access-key-form">
+            <h2 id="access-key-title">Ключ доступа</h2>
+            <p id="access-key-message" class="muted">Введите ключ, выданный владельцем таблицы.</p>
+            <label class="field-label" for="access-key-input">Ключ</label>
+            <input id="access-key-input" class="text-field" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+            <p id="access-key-error" class="access-key-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+                <button id="access-key-submit" class="button button-primary" type="submit">Войти</button>
+            </div>
+        </form>
     </dialog>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

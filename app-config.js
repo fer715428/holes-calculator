@@ -9,7 +9,7 @@ window.HOLE_CALCULATOR_CONFIG = {
     unitLabel: "шт.",
 
     // Replace this with the /exec URL of your Google Apps Script web app.
-    scriptUrl: "https://script.google.com/macros/s/AKfycbyLsMNF35OSiDkxd_bf1MzVuBfGDyW51CR3Xu7GKrQAFmyk_5hau4YZTwFSpd8cVsR5nw/exec",
+    scriptUrl: "https://script.google.com/macros/s/AKfycbzbYQ0CMcJh9nKPfHxSSCsMLtddmYbLmbhez8KN-D1p9P9BqV1PiPGW6EPyU3SonQUVFA/exec",
 
     // Optional offline fallback used when the sheet/API is unavailable.
     fallbackItems: []
