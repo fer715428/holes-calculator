@@ -81,7 +81,7 @@ For a more complex adaptation, move additional business rules into the config, s
 
 ## Google Sheets integration
 
-The app works without a network connection to Sheets and keeps its state locally. The configured Apps Script endpoint is requested with `?type=app` and returns `{ ok, action: "state", catalog, objects, history }`. Catalog rows use `id`, `name`, `unit`, and `price`; object rows use `id`, `name`, `note`, `archived`, `items` (an ID-to-quantity map), and `updatedAt`; history rows use `date`, `object`, `name`, `change`, and `total` (the resulting quantity). The app also accepts the older `apiVersion: 2` response and legacy array response.
+The app works without a network connection to Sheets and keeps its state locally. The configured Apps Script endpoint is requested with `?type=app` and returns `{ ok, action: "state", catalog, objects, history }`. Catalog rows use `id`, `name`, `unit`, and `price`; object rows use `id`, `name`, `note`, `archived`, `items` (an ID-to-quantity map), and `updatedAt`; history rows use `date`, `object`, `name`, `change`, and `total` (the resulting quantity). For this API, server catalog and objects replace cached lists on refresh, so stale local entries do not reappear. A catalog row named `Итого` is ignored. The app also accepts the older `apiVersion: 2` response and legacy array response.
 
 On user changes, writes are sent as `action: "saveState"` with `catalog` and `objects` arrays in the same shape, plus an optional `historyEntry` using `date`, `object`, `name`, `change`, and `total`. Object entries also include `status` (`Активный` or `Архив`) and the `archived` flag. The endpoint must implement this POST contract to sync changes; loading data does not trigger a write.
 

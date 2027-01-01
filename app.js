@@ -97,7 +97,7 @@
 
     function normalizeItem(item, index) {
         const name = String(item && item.name || '').trim();
-        if (!name) return null;
+        if (!name || name.toLocaleLowerCase(locale) === 'итого') return null;
         return {
             id: String(item.id || `item-${index + 1}`),
             name,
@@ -726,13 +726,14 @@
                     itemId: entry.itemId || itemByName.get(String(entry.name || '')) || ''
                 }, index)
             ).filter(Boolean) : [];
-            return { items, projects, history };
+            return { items, projects, history, authoritative: true };
         }
         if (payload.apiVersion !== 2 || !Array.isArray(payload.items) || !Array.isArray(payload.projects)) return null;
         return {
             items: payload.items.map(normalizeItem).filter(Boolean),
             projects: payload.projects.map(normalizeProject),
-            history: Array.isArray(payload.history) ? payload.history.map(normalizeHistoryEntry).filter(Boolean) : []
+            history: Array.isArray(payload.history) ? payload.history.map(normalizeHistoryEntry).filter(Boolean) : [],
+            authoritative: false
         };
     }
 
@@ -805,7 +806,15 @@
             if (!remote) throw new Error('Apps Script использует неподдерживаемую схему данных');
             apiReady = true;
             legacyApiReady = false;
-            if (hadLocalState) {
+            if (remote.authoritative) {
+                state.items = remote.items;
+                state.projects = remote.projects;
+                const localHistory = new Map(state.history.map(entry => [entry.id, entry]));
+                remote.history.forEach(entry => {
+                    if (!localHistory.has(entry.id)) localHistory.set(entry.id, entry);
+                });
+                state.history = Array.from(localHistory.values()).slice(-300);
+            } else if (hadLocalState) {
                 state.items = mergeByTimestamp(state.items, remote.items, normalizeItem);
                 state.projects = mergeByTimestamp(state.projects, remote.projects, normalizeProject);
                 const localHistory = new Map(state.history.map(entry => [entry.id, entry]));
@@ -813,7 +822,7 @@
                     if (!localHistory.has(entry.id)) localHistory.set(entry.id, entry);
                 });
                 state.history = Array.from(localHistory.values()).slice(-300);
-            } else if (remote.items.length || remote.projects.length) {
+            } else {
                 state.items = remote.items;
                 state.projects = remote.projects;
                 state.history = remote.history.slice(-300);
