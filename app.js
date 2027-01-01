@@ -797,11 +797,85 @@
     function showReceiptDialog(content) {
         const dialog = document.getElementById('receipt-dialog');
         const field = document.getElementById('receipt-text');
+        const sendStatus = document.getElementById('receipt-send-status');
         field.value = content;
+        sendStatus.textContent = '';
+        sendStatus.hidden = true;
         if (typeof dialog.showModal === 'function') dialog.showModal();
         else dialog.setAttribute('open', '');
         field.focus();
         field.select();
+    }
+
+    async function sendReceiptToBot() {
+        const user = telegram && telegram.initDataUnsafe && telegram.initDataUnsafe.user;
+        const chatId = user && user.id;
+        if (!chatId) {
+            showToast('Отправка работает только внутри Telegram-бота');
+            return;
+        }
+
+        const key = readStoredAccessKey();
+        if (!key) {
+            openAccessKeyDialog('Чтобы отправить чек, сначала введите ключ доступа.');
+            showToast('Сначала введите ключ доступа');
+            return;
+        }
+
+        const project = activeProject();
+        const items = state.items
+            .map(item => {
+                const qty = Math.floor(cleanNumber(project.counts[item.id]));
+                if (qty <= 0) return null;
+                const price = cleanNumber(item.price);
+                return {
+                    name: item.name,
+                    unit: item.unit || CONFIG.unitLabel || 'ед.',
+                    qty,
+                    price,
+                    sum: qty * price
+                };
+            })
+            .filter(Boolean);
+        const total = items.reduce((sum, item) => sum + item.sum, 0);
+        const today = new Date();
+        const date = [
+            String(today.getDate()).padStart(2, '0'),
+            String(today.getMonth() + 1).padStart(2, '0'),
+            today.getFullYear()
+        ].join('.');
+        const payload = {
+            action: 'sendReceipt',
+            key,
+            chatId,
+            fileName: `Чек_${project.name}`,
+            objectName: project.name,
+            note: project.note,
+            date,
+            items,
+            total,
+            caption: `Чек по объекту: ${project.name}`
+        };
+        const button = document.getElementById('receipt-send');
+        const status = document.getElementById('receipt-send-status');
+        button.disabled = true;
+        button.textContent = 'Отправка...';
+        status.textContent = '';
+        status.hidden = true;
+        try {
+            await postToSheets(payload);
+            showToast('PDF-чек отправлен в бот');
+            haptic('success');
+        } catch (error) {
+            const message = error && error.message ? error.message : 'Не удалось отправить PDF-чек.';
+            status.textContent = message;
+            status.hidden = false;
+            showToast(message);
+            console.error('Unable to send PDF receipt to Telegram bot:', error);
+        } finally {
+            button.disabled = false;
+            button.textContent = 'Отправить PDF в бот';
+        }
     }
 
     function createReceipt() {
@@ -820,9 +894,7 @@
             '',
             `Итого: ${formatMoney(projectTotal(project))}`
         ].filter((line, index, all) => line !== '' || all[index - 1] !== '').join('\n');
-        copyReceipt(content).then(copied => {
-            if (!copied) showReceiptDialog(content);
-        });
+        showReceiptDialog(content);
     }
 
     function normalizeRemotePayload(payload) {
@@ -1086,6 +1158,7 @@
             showToast('Текст выделен — скопируйте его вручную');
         }
     });
+    document.getElementById('receipt-send').addEventListener('click', sendReceiptToBot);
     document.getElementById('project-note').addEventListener('input', event => {
         const project = activeProject();
         project.note = event.target.value;

@@ -10,6 +10,7 @@ The app uses plain HTML, CSS, and JavaScript with no build step. Its Telegram in
 - Separate active/archive locations, notes, quantities, and totals
 - Editable shared price list, saved on the device and optionally in Google Sheets
 - Searchable work list, calculation summary, local history, and copyable receipt
+- PDF receipt delivery to the Telegram bot from the receipt dialog
 - Responsive touch controls and a sticky total panel
 - Google Sheets data source and legacy calculator API compatibility
 - Plain configuration file for business-specific branding and defaults
@@ -86,6 +87,8 @@ The app works without a network connection to Sheets and keeps its state locally
 On user changes, writes are sent as `action: "saveState"` with `catalog` and `objects` arrays in the same shape, plus an optional `historyEntry` using `date`, `object`, `name`, `change`, and `total`. Object entries also include `status` (`Активный` or `Архив`) and the `archived` flag. The endpoint must implement this POST contract to sync changes; loading data does not trigger a write.
 
 The configured endpoint requires an access key. The app prompts for it on first launch, stores it in the browser's `localStorage` (separate from calculator data), sends it as the `key` query parameter for GET requests and as the `key` property for POST requests, and offers **Сменить ключ** in the header. Do not put the secret key in `app-config.js` or commit it.
+
+When opened as a Telegram Mini App with a bot user ID, the receipt dialog can send the selected object's nonzero-quantity items to the Apps Script using the `sendReceipt` action. The script must accept that action and deliver the generated PDF to the supplied `chatId`. Outside Telegram, the app explains that bot delivery is unavailable.
 
 The spreadsheet uses the tabs `Прайс` (`ID`, `Наименование работ`, `Ед.`, `Цена с НДС 12%`), `Объекты` (`ID объекта`, `Название`, `Заметка`, `Статус`, `Позиции (JSON)`, `Обновлено`), and `История` (`Дата`, `Объект`, `Наименование`, `Изменение`, `Итоговое кол-во`). The endpoint translates these columns into the JSON fields above. Keep the endpoint URL in `app-config.js`; opening its `?type=app` URL should return JSON with `ok: true` and the three arrays.
 

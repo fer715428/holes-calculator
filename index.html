@@ -132,13 +132,15 @@
         </div>
     </dialog>
 
-    <dialog id="receipt-dialog" class="dialog">
+    <dialog id="receipt-dialog" class="dialog receipt-dialog">
         <h2>Расчёт для отправки</h2>
         <textarea id="receipt-text" class="text-field receipt-text" rows="11" readonly aria-label="Текст расчёта"></textarea>
         <div class="dialog-actions">
             <button id="receipt-close" class="button button-secondary" type="button">Закрыть</button>
             <button id="receipt-copy" class="button button-primary" type="button">Копировать</button>
+            <button id="receipt-send" class="button button-primary receipt-send-button" type="button">Отправить PDF в бот</button>
         </div>
+        <p id="receipt-send-status" class="access-key-error" role="status" aria-live="polite" hidden></p>
     </dialog>
 
     <dialog id="access-key-dialog" class="dialog access-key-dialog" aria-labelledby="access-key-title">
