@@ -1,22 +1,23 @@
 # Holes Calculator
 
-A mobile-first, lightweight calculator for drilling or cutting jobs. It lets a team increase or decrease the quantity of each work type and keeps quantities and changes in a Google Sheet.
+A mobile-first hole and work calculator that can run as a Telegram Mini App or a standalone GitHub Pages site. It supports independent job locations, a shared editable price list, local storage, calculation receipts, and optional Google Sheets synchronization.
 
-The app is plain HTML, CSS, and JavaScript: it has no build step and can be hosted by GitHub Pages or any static web server.
+The app uses plain HTML, CSS, and JavaScript with no build step. Its Telegram integration is optional, so the same GitHub Pages URL also works in a normal mobile browser.
 
 ## Features
 
-- Mobile-friendly quantity controls
-- Automatic total calculation
-- Currency and language display configuration
-- Google Sheets data source
-- Change history by date and work type
+- Telegram theme adaptation and haptic feedback, with a browser fallback
+- Separate active/archive locations, notes, quantities, and totals
+- Editable shared price list, saved on the device and optionally in Google Sheets
+- Searchable work list, calculation summary, local history, and copyable receipt
+- Responsive touch controls and a sticky total panel
+- Google Sheets data source and legacy calculator API compatibility
 - Plain configuration file for business-specific branding and defaults
 - MIT-licensed source
 
 ## Which file is current?
 
-Use [`index.html`](index.html). It is the application entry point for GitHub Pages.
+Use [`index.html`](index.html). It loads [`styles.css`](styles.css), [`app.js`](app.js), and [`app-config.js`](app-config.js) and is the GitHub Pages entry point.
 
 The earlier experiments are preserved under [`archive/`](archive/) for reference:
 
@@ -27,21 +28,28 @@ The earlier experiments are preserved under [`archive/`](archive/) for reference
 
 ### With GitHub Pages
 
-1. Open the repository on GitHub.
-2. Go to **Settings > Pages**.
-3. Under **Build and deployment**, select **Deploy from a branch**.
-4. Select the `main` branch and `/ (root)` folder, then save.
-5. Open the Pages URL shown in the settings. It is usually:
+1. Merge or push the app files to `main`.
+2. In the repository's **Actions** tab, approve and wait for **Deploy static content to Pages** to succeed.
+3. Open the Pages URL. For this repository it is:
 
    `https://fer715428.github.io/holes-calculator/`
 
-6. In mobile Safari or Chrome, open the URL and use **Add to Home Screen** to create an app-like shortcut.
+4. Open the URL in Telegram or a mobile browser. In Safari/Chrome, use **Add to Home Screen** for an app-like shortcut.
 
 ### Directly
 
 Open `index.html` in a browser or upload the repository to a static host.
 
-Google Apps Script must allow the web app to be called from outside the Apps Script editor.
+Google Sheets sync is optional. Without it, objects, quantities, notes, price settings, and history are stored in that browser's `localStorage`.
+
+### Open it from a Telegram bot
+
+1. Publish the site at an HTTPS URL, such as the GitHub Pages URL above.
+2. Open [@BotFather](https://t.me/BotFather), send `/mybots`, select your bot, then open **Bot Settings > Menu Button > Configure menu button**.
+3. Choose a button title and paste the HTTPS site URL. You can also configure a bot's Main Mini App from its BotFather settings.
+4. Open the bot in Telegram and launch the app from its menu button.
+
+The app does not need the bot token. Never put a bot token or Google credentials in `app-config.js`.
 
 ## Configure it for another business
 
@@ -67,127 +75,256 @@ window.HOLE_CALCULATOR_CONFIG = {
 - `locale`: browser locale used for number formatting
 - `unitLabel`: text shown after the unit price
 - `scriptUrl`: deployed Google Apps Script URL
-- `fallbackItems`: reserved offline data, for example `{ name: "Hole", price: 100, count: 0, total: 0 }`
+- `fallbackItems`: optional starter items for local/offline use, for example `{ name: "Hole", price: 100, count: 0 }`
 
 For a more complex adaptation, move additional business rules into the config, such as VAT mode, minimum quantity, discount rules, or multiple services.
 
 ## Google Sheets integration
 
-The current app expects two sheets:
+The app works without a network connection to Sheets and keeps its state locally. To synchronize all objects and price edits between devices, update the deployed Apps Script to the API below. The app requests `?type=app` and expects JSON with `apiVersion: 2`; an older endpoint's array response is still read as the default object, and its original `{ row, count, delta }` POST continues syncing counts for that object. New objects and price-list edits stay local until the v2 script is deployed. The new script also serves the old default GET/history and POST formats for older app versions.
 
-### `prices`
+Back up the spreadsheet before replacing the script. It keeps the existing `prices` and `history` tabs, adds object/item columns, and creates `objects` and `catalog` tabs. Old four-column `prices` and `history` data are extended in place and assigned to `Объект А`.
 
-Use this header row:
-
-| name | price | count | total |
-|---|---:|---:|---:|
-| 20 mm hole | 25000 | 0 | 0 |
-| 30 mm hole | 35000 | 0 | 0 |
-
-- Column A: `name`
-- Column B: `price`
-- Column C: `count`
-- Column D: `total`
-- Each subsequent row is one calculator item.
-
-The price comes from the sheet, while the browser calculates `count * price` locally.
-
-### `history`
-
-Use this header row:
-
-| name | date | count | delta |
-|---|---|---:|---:|
-
-The Apps Script example below updates the total and appends a history entry whenever `+` or `-` is pressed.
-
-## Google Apps Script setup
-
-1. Create or open a Google Sheet.
-2. Create sheets named exactly `prices` and `history`.
-3. Add the `prices` and `history` headers described above.
-4. Open **Extensions > Apps Script**.
-5. Replace the sample code with:
+Open **Extensions > Apps Script**, replace the old sample code, and deploy it as a **Web app**. Set **Execute as** to your account and **Who has access** to **Anyone** for a public GitHub Pages app. Choose **Deploy > Manage deployments > Edit > New version > Deploy**, then set the resulting `/exec` URL in `app-config.js`. Confirm that opening `<scriptUrl>?type=app` returns JSON containing `"apiVersion":2`.
 
 ```javascript
-const PRICES_SHEET = "prices";
-const HISTORY_SHEET = "history";
+const DEFAULT_OBJECT_ID = 'default-object';
+const OBJECT_HEADERS = ['id', 'name', 'note', 'archived', 'updatedAt'];
+const CATALOG_HEADERS = ['id', 'name', 'price', 'updatedAt'];
+const PRICE_HEADERS = ['name', 'price', 'count', 'total', 'object', 'objectId', 'itemId', 'note', 'updatedAt'];
+const HISTORY_HEADERS = ['name', 'date', 'count', 'delta', 'object', 'objectId', 'itemId', 'entryId'];
 
 function doGet(e) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-
-  if (e && e.parameter && e.parameter.type === "history") {
-    const sheet = ss.getSheetByName(HISTORY_SHEET);
-    if (!sheet) {
-      return json([]);
-    }
-    const values = sheet.getDataRange().getValues();
-    values.shift();
-    const history = values
-      .filter(row => row[0])
-      .reverse()
-      .slice(0, 100)
-      .map(row => ({
-        name: row[0],
-        date: row[1],
-        count: Number(row[2]) || 0,
-        delta: Number(row[3]) || 0
-      }));
-    return json(history);
+  const db = readDatabase();
+  const type = e && e.parameter && e.parameter.type;
+  if (type === 'app') {
+    return json({ apiVersion: 2, items: db.items, projects: db.projects, history: db.history.slice(-100) });
   }
-
-  const sheet = ss.getSheetByName(PRICES_SHEET);
-  if (!sheet) {
-    return json([]);
+  if (type === 'history') {
+    const project = db.projects.find(item => item.id === DEFAULT_OBJECT_ID);
+    return json(db.history.filter(item => !project || item.objectId === project.id).slice(-100).reverse()
+      .map(item => ({ name: item.name, date: item.date, count: item.count, delta: item.delta })));
   }
-  const values = sheet.getDataRange().getValues();
-  values.shift();
-  const items = values
-    .filter(row => row[0])
-    .map(row => ({
-      name: row[0],
-      price: Number(row[1]) || 0,
-      count: Number(row[2]) || 0,
-      total: (Number(row[2]) || 0) * (Number(row[1]) || 0)
-    }));
-  return json(items);
+  const project = db.projects.find(item => item.id === DEFAULT_OBJECT_ID) || db.projects[0];
+  return json(db.items.map(item => {
+    const count = project ? Number(project.counts[item.id]) || 0 : 0;
+    return { name: item.name, price: item.price, count, total: count * item.price };
+  }));
 }
 
 function doPost(e) {
-  const body = JSON.parse(e.postData.contents);
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(PRICES_SHEET);
-  const row = Number(body.row);
-  const count = Number(body.count);
-  const delta = Number(body.delta);
+  const body = JSON.parse(e.postData.contents || '{}');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const db = readDatabase();
+    if (body.action === 'saveState' && body.apiVersion === 2) {
+      const items = normalizeItems(body.items);
+      const projects = normalizeProjects(body.projects);
+      writeState(items, projects);
+      if (body.historyEntry) appendHistory(body.historyEntry);
+      return json({ ok: true });
+    }
 
-  sheet.getRange(row, 3).setValue(count);
-  sheet.getRange(row, 4).setValue(count * Number(sheet.getRange(row, 2).getValue()));
+    // Compatibility for the original calculator's row-based update request.
+    const index = Number(body.row) - 2;
+    const item = db.items[index];
+    const project = db.projects.find(value => value.id === DEFAULT_OBJECT_ID) || db.projects[0];
+    if (!item || !project) throw new Error('Legacy calculator row was not found');
+    const count = Math.max(0, Math.floor(Number(body.count) || 0));
+    project.counts[item.id] = count;
+    project.updatedAt = new Date().toISOString();
+    writeState(db.items, db.projects);
+    appendHistory({
+      id: Utilities.getUuid(),
+      name: item.name,
+      itemId: item.id,
+      objectId: project.id,
+      objectName: project.name,
+      date: new Date().toISOString(),
+      count,
+      delta: Number(body.delta) || 0
+    });
+    return json({ ok: true });
+  } finally {
+    lock.releaseLock();
+  }
+}
 
-  const history = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HISTORY_SHEET);
-  history.appendRow([
-    sheet.getRange(row, 1).getValue(),
-    new Date(),
-    count,
-    delta
+function readDatabase() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const objects = ensureSheet(ss, 'objects', OBJECT_HEADERS);
+  const catalog = ensureSheet(ss, 'catalog', CATALOG_HEADERS);
+  const prices = ensureSheet(ss, 'prices', PRICE_HEADERS);
+  const history = ensureSheet(ss, 'history', HISTORY_HEADERS);
+
+  migrateLegacyPrices(prices, objects, catalog);
+  migrateLegacyHistory(history, objects, catalog);
+
+  let objectRows = rowsAfterHeader(objects);
+  if (!objectRows.length) {
+    objectRows = [[DEFAULT_OBJECT_ID, 'Объект А', '', false, new Date().toISOString()]];
+    objects.getRange(2, 1, 1, OBJECT_HEADERS.length).setValues(objectRows);
+  }
+  let catalogRows = rowsAfterHeader(catalog);
+  if (!catalogRows.length) {
+    const found = new Map();
+    rowsAfterHeader(prices).forEach(row => {
+      const id = String(row[6] || '');
+      const name = String(row[0] || '').trim();
+      if (id && name && !found.has(id)) found.set(id, [id, name, Number(row[1]) || 0, String(row[8] || '')]);
+    });
+    catalogRows = Array.from(found.values());
+    if (catalogRows.length) catalog.getRange(2, 1, catalogRows.length, CATALOG_HEADERS.length).setValues(catalogRows);
+  }
+
+  const items = rowsAfterHeader(catalog).filter(row => row[0] && row[1]).map(row => ({
+    id: String(row[0]), name: String(row[1]), price: Number(row[2]) || 0, updatedAt: iso(row[3])
+  }));
+  const projects = objectRows.filter(row => row[0] && row[1]).map(row => ({
+    id: String(row[0]), name: String(row[1]), note: String(row[2] || ''),
+    archived: row[3] === true || String(row[3]).toLowerCase() === 'true',
+    updatedAt: iso(row[4]), counts: {}
+  }));
+  const byId = new Map(projects.map(project => [project.id, project]));
+  rowsAfterHeader(prices).forEach(row => {
+    const project = byId.get(String(row[5] || DEFAULT_OBJECT_ID));
+    const itemId = String(row[6] || '');
+    if (project && itemId) project.counts[itemId] = Math.max(0, Math.floor(Number(row[2]) || 0));
+  });
+  const historyRows = rowsAfterHeader(history);
+  const historyItems = historyRows.filter(row => row[0]).map(row => ({
+    name: String(row[0]), date: iso(row[1]), count: Number(row[2]) || 0, delta: Number(row[3]) || 0,
+    objectName: String(row[4] || 'Объект А'), objectId: String(row[5] || DEFAULT_OBJECT_ID),
+    itemId: String(row[6] || ''), id: String(row[7] || Utilities.getUuid())
+  }));
+  return { items, projects, history: historyItems };
+}
+
+function writeState(items, projects) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const objects = ensureSheet(ss, 'objects', OBJECT_HEADERS);
+  const catalog = ensureSheet(ss, 'catalog', CATALOG_HEADERS);
+  const prices = ensureSheet(ss, 'prices', PRICE_HEADERS);
+  writeRows(objects, OBJECT_HEADERS, projects.map(project => [
+    project.id, project.name, project.note || '', Boolean(project.archived), project.updatedAt || new Date().toISOString()
+  ]));
+  writeRows(catalog, CATALOG_HEADERS, items.map(item => [
+    item.id, item.name, Number(item.price) || 0, item.updatedAt || new Date().toISOString()
+  ]));
+  const priceRows = [];
+  projects.forEach(project => items.forEach(item => {
+    const count = Math.max(0, Math.floor(Number(project.counts && project.counts[item.id]) || 0));
+    priceRows.push([
+      item.name, Number(item.price) || 0, count, count * (Number(item.price) || 0),
+      project.name, project.id, item.id, project.note || '', project.updatedAt || new Date().toISOString()
+    ]);
+  }));
+  writeRows(prices, PRICE_HEADERS, priceRows);
+}
+
+function normalizeItems(values) {
+  if (!Array.isArray(values)) throw new Error('Items must be an array');
+  return values.filter(item => item && String(item.name || '').trim()).map(item => ({
+    id: String(item.id || Utilities.getUuid()),
+    name: String(item.name).trim().slice(0, 100),
+    price: Math.max(0, Number(item.price) || 0),
+    updatedAt: String(item.updatedAt || new Date().toISOString())
+  }));
+}
+
+function normalizeProjects(values) {
+  if (!Array.isArray(values)) throw new Error('Projects must be an array');
+  return values.filter(project => project && String(project.name || '').trim()).map(project => {
+    const counts = {};
+    if (project.counts && typeof project.counts === 'object') {
+      Object.keys(project.counts).forEach(id => counts[id] = Math.max(0, Math.floor(Number(project.counts[id]) || 0)));
+    }
+    return {
+      id: String(project.id || Utilities.getUuid()),
+      name: String(project.name).trim().slice(0, 100),
+      note: String(project.note || '').slice(0, 1000),
+      archived: Boolean(project.archived),
+      updatedAt: String(project.updatedAt || new Date().toISOString()),
+      counts
+    };
+  });
+}
+
+function migrateLegacyPrices(prices, objects, catalog) {
+  const header = prices.getRange(1, 1, 1, PRICE_HEADERS.length).getValues()[0];
+  const alreadyExtended = header[5] === 'objectId' && header[6] === 'itemId';
+  if (alreadyExtended) return;
+  const oldRows = prices.getLastRow() > 1 ? prices.getRange(2, 1, prices.getLastRow() - 1, 4).getValues() : [];
+  prices.getRange(1, 1, 1, PRICE_HEADERS.length).setValues([PRICE_HEADERS]);
+  const objectName = 'Объект А';
+  const projectRows = rowsAfterHeader(objects);
+  if (!projectRows.length) objects.getRange(2, 1, 1, OBJECT_HEADERS.length)
+    .setValues([[DEFAULT_OBJECT_ID, objectName, '', false, new Date().toISOString()]]);
+  const priceRows = oldRows.filter(row => String(row[0] || '').trim()).map((row, index) => [
+    row[0], Number(row[1]) || 0, Math.max(0, Number(row[2]) || 0), Number(row[3]) || 0,
+    objectName, DEFAULT_OBJECT_ID, `item-${index + 2}`, '', new Date().toISOString()
   ]);
+  writeRows(prices, PRICE_HEADERS, priceRows);
+  if (!rowsAfterHeader(catalog).length && priceRows.length) {
+    writeRows(catalog, CATALOG_HEADERS, priceRows.map(row => [row[6], row[0], row[1], row[8]]));
+  }
+}
 
-  return json({ ok: true });
+function migrateLegacyHistory(history, objects, catalog) {
+  const header = history.getRange(1, 1, 1, HISTORY_HEADERS.length).getValues()[0];
+  if (header[7] === 'entryId') return;
+  const oldRows = history.getLastRow() > 1 ? history.getRange(2, 1, history.getLastRow() - 1, 4).getValues() : [];
+  history.getRange(1, 1, 1, HISTORY_HEADERS.length).setValues([HISTORY_HEADERS]);
+  const migrated = oldRows.filter(row => row[0]).map((row, index) => {
+    const item = rowsAfterHeader(catalog).find(value => String(value[1]) === String(row[0]));
+    return [row[0], row[1], row[2], row[3], 'Объект А', DEFAULT_OBJECT_ID, item ? item[0] : '', `legacy-${index + 1}`];
+  });
+  writeRows(history, HISTORY_HEADERS, migrated);
+}
+
+function appendHistory(entry) {
+  if (!entry || !entry.name) return;
+  const sheet = ensureSheet(SpreadsheetApp.getActiveSpreadsheet(), 'history', HISTORY_HEADERS);
+  sheet.appendRow([
+    String(entry.name), entry.date || new Date().toISOString(), Number(entry.count) || 0,
+    Number(entry.delta) || 0, String(entry.objectName || ''), String(entry.objectId || ''),
+    String(entry.itemId || ''), String(entry.id || Utilities.getUuid())
+  ]);
+}
+
+function ensureSheet(ss, name, headers) {
+  const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
+  if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  return sheet;
+}
+
+function rowsAfterHeader(sheet) {
+  const lastRow = sheet.getLastRow();
+  return lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues() : [];
+}
+
+function writeRows(sheet, headers, rows) {
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  const oldCount = sheet.getLastRow() - 1;
+  if (oldCount > 0) sheet.getRange(2, 1, oldCount, headers.length).clearContent();
+  if (rows.length) sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+}
+
+function iso(value) {
+  if (value instanceof Date) return value.toISOString();
+  return value ? String(value) : '';
 }
 
 function json(value) {
-  return ContentService
-    .createTextOutput(JSON.stringify(value))
+  return ContentService.createTextOutput(JSON.stringify(value))
     .setMimeType(ContentService.MimeType.JSON);
 }
 ```
 
-6. Deploy with **Deploy > New deployment**.
-7. Choose **Web app**.
-8. Set **Execute as** to your Google account.
-9. Set **Who has access** to **Anyone** if the calculator is public. For a private calculator, use a deployment and access model suitable for your organization.
-10. Copy the `.../exec` URL and set `scriptUrl` in `app-config.js`.
+The `prices` tab keeps the original first four columns (`name`, `price`, `count`, `total`) and adds `object`, `objectId`, `itemId`, `note`, and `updatedAt`. A separate `objects` tab stores object notes/archive state, `catalog` stores the shared price list, and `history` records the object with each change.
 
-Spreadsheet links and business numbers can expose information: be cautious about exposing customer or pricing data publicly.
+The current public Apps Script endpoint has previously returned HTTP 403. If Sheets sync is unavailable, the Mini App still works with local storage; check the web-app access setting and redeploy the latest script version. A public Apps Script URL can expose and modify the linked spreadsheet, so do not use public deployment for confidential business data.
 
 ## Local testing
 
@@ -202,6 +339,7 @@ Open `http://localhost:8080` on a computer. On the same Wi-Fi network, open `htt
 ## Security and privacy
 
 - Anyone with the deployed Apps Script URL may be able to read or modify the data, depending on Google permissions.
+- Local data is stored in the current browser profile and does not automatically move to another device until the new Sheets API is deployed.
 - For sensitive business information, require authentication or place the app behind a private service.
 - Do not store passwords or access tokens in HTML or JavaScript.
 - The repository should not contain private Sheets URLs or personal data.
