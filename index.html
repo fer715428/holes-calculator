@@ -87,8 +87,9 @@
                 </div>
                 <form id="item-form" class="item-form">
                     <input id="item-name" class="text-field" type="text" maxlength="100" placeholder="Например, отверстие 20 мм" aria-label="Название работы" required>
-                    <div class="form-row">
+                    <div class="form-row catalog-form-row">
                         <input id="item-price" class="text-field" type="number" min="0" step="any" inputmode="decimal" placeholder="Цена за единицу" aria-label="Цена за единицу" required>
+                        <input id="item-unit" class="text-field" type="text" maxlength="24" placeholder="Ед." aria-label="Единица измерения">
                         <button id="item-save" class="button button-primary" type="submit">Добавить</button>
                     </div>
                     <button id="item-cancel" class="text-button" type="button" hidden>Отменить редактирование</button>

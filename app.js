@@ -25,6 +25,7 @@
     const seedItems = Array.isArray(CONFIG.fallbackItems) ? CONFIG.fallbackItems.map((item, index) => ({
         id: String(item.id || `seed-${index + 1}`),
         name: String(item.name || '').trim(),
+        unit: String(item.unit || CONFIG.unitLabel || 'ед.').trim(),
         price: cleanNumber(item.price),
         initialCount: Math.floor(cleanNumber(item.count)),
         updatedAt: timestamp()
@@ -100,6 +101,7 @@
         return {
             id: String(item.id || `item-${index + 1}`),
             name,
+            unit: String(item.unit || CONFIG.unitLabel || 'ед.').trim(),
             price: cleanNumber(item.price),
             updatedAt: item.updatedAt || ''
         };
@@ -107,16 +109,20 @@
 
     function normalizeProject(project, index) {
         const counts = {};
-        if (project && project.counts && typeof project.counts === 'object') {
-            Object.keys(project.counts).forEach(id => {
-                counts[id] = Math.floor(cleanNumber(project.counts[id]));
+        const projectItems = project && (project.counts || project.items);
+        if (projectItems && typeof projectItems === 'object') {
+            Object.keys(projectItems).forEach(id => {
+                counts[id] = Math.floor(cleanNumber(projectItems[id]));
             });
         }
+        const status = String(project && project.status || '').trim().toLocaleLowerCase(locale);
+        const archivedValue = project && project.archived;
         return {
             id: String(project && project.id || `object-${index + 1}`),
             name: String(project && project.name || `Объект ${index + 1}`).trim(),
             note: String(project && project.note || ''),
-            archived: Boolean(project && project.archived),
+            archived: archivedValue === true || String(archivedValue).toLocaleLowerCase() === 'true' ||
+                ['archived', 'archive', 'true', 'архив', 'в архиве', 'завершён', 'завершен'].includes(status),
             counts,
             updatedAt: project && project.updatedAt || ''
         };
@@ -131,8 +137,8 @@
             itemId: String(entry.itemId || ''),
             name: String(entry.name),
             date: String(entry.date || entry.createdAt || timestamp()),
-            count: Math.floor(cleanNumber(entry.count)),
-            delta: Number(entry.delta) || 0
+            count: Math.floor(cleanNumber(entry.count !== undefined ? entry.count : entry.total)),
+            delta: Number(entry.delta !== undefined ? entry.delta : entry.change) || 0
         };
     }
 
@@ -255,6 +261,7 @@
         return state.items.length === legacyCatalog.length && state.items.every((item, index) =>
             item.id === legacyCatalog[index].id &&
             item.name === legacyCatalog[index].name &&
+            item.unit === legacyCatalog[index].unit &&
             item.price === legacyCatalog[index].price
         );
     }
@@ -263,9 +270,28 @@
         const payload = JSON.stringify({
             action: 'saveState',
             apiVersion: 2,
-            items: state.items,
-            projects: state.projects,
-            historyEntry
+            catalog: state.items.map(item => ({
+                id: item.id,
+                name: item.name,
+                unit: item.unit,
+                price: item.price
+            })),
+            objects: state.projects.map(project => ({
+                id: project.id,
+                name: project.name,
+                note: project.note,
+                status: project.archived ? 'Архив' : 'Активный',
+                archived: project.archived,
+                items: project.counts,
+                updatedAt: project.updatedAt
+            })),
+            historyEntry: historyEntry ? {
+                date: historyEntry.date,
+                object: historyEntry.objectName,
+                name: historyEntry.name,
+                change: historyEntry.delta,
+                total: historyEntry.count
+            } : null
         });
         syncQueue = syncQueue.then(() => fetch(SCRIPT_URL, {
             method: 'POST',
@@ -324,7 +350,7 @@
                 <article class="item-card">
                     <div>
                         <div class="item-name">${escapeHtml(item.name)}</div>
-                        <div class="item-price">${formatMoney(item.price)} / ${escapeHtml(CONFIG.unitLabel || 'ед.')}</div>
+                        <div class="item-price">${formatMoney(item.price)} / ${escapeHtml(item.unit || CONFIG.unitLabel || 'ед.')}</div>
                     </div>
                     <div class="quantity-controls" aria-label="${escapeHtml(item.name)}">
                         <button class="quantity-button" type="button" data-action="count" data-id="${escapeHtml(item.id)}" data-delta="-1" aria-label="Уменьшить ${escapeHtml(item.name)}">−</button>
@@ -404,7 +430,7 @@
             <article class="catalog-card">
                 <div>
                     <h3>${escapeHtml(item.name)}</h3>
-                    <div class="item-price">${formatMoney(item.price)} / ${escapeHtml(CONFIG.unitLabel || 'ед.')}</div>
+                    <div class="item-price">${formatMoney(item.price)} / ${escapeHtml(item.unit || CONFIG.unitLabel || 'ед.')}</div>
                 </div>
                 <div class="card-actions">
                     <button class="button button-secondary" type="button" data-item-action="edit" data-id="${escapeHtml(item.id)}">Изменить</button>
@@ -587,24 +613,27 @@
         editingItemId = id;
         document.getElementById('item-name').value = item.name;
         document.getElementById('item-price').value = item.price;
+        document.getElementById('item-unit').value = item.unit || CONFIG.unitLabel || '';
         document.getElementById('item-save').textContent = 'Сохранить';
         document.getElementById('item-cancel').hidden = false;
         document.getElementById('item-name').focus();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    function saveItem(name, price) {
+    function saveItem(name, price, unit) {
         const cleanName = name.trim();
         const cleanPrice = Number(price);
         if (!cleanName || !Number.isFinite(cleanPrice) || cleanPrice < 0) return;
+        const cleanUnit = String(unit || CONFIG.unitLabel || 'ед.').trim();
         if (editingItemId) {
             const item = state.items.find(candidate => candidate.id === editingItemId);
             if (!item) return;
             item.name = cleanName;
+            item.unit = cleanUnit;
             item.price = cleanPrice;
             item.updatedAt = timestamp();
         } else {
-            state.items.push({ id: makeId('item'), name: cleanName, price: cleanPrice, updatedAt: timestamp() });
+            state.items.push({ id: makeId('item'), name: cleanName, unit: cleanUnit, price: cleanPrice, updatedAt: timestamp() });
         }
         resetItemForm();
         saveState({ sync: true, haptic: true });
@@ -667,7 +696,7 @@
             .filter(item => cleanNumber(project.counts[item.id]) > 0)
             .map(item => {
                 const count = Math.floor(cleanNumber(project.counts[item.id]));
-                return `${item.name} — ${count} × ${formatMoney(item.price)} = ${formatMoney(count * item.price)}`;
+                return `${item.name} — ${count} × ${formatMoney(item.price)} / ${item.unit || CONFIG.unitLabel || 'ед.'} = ${formatMoney(count * item.price)}`;
             });
         const content = [
             `Расчёт: ${project.name}`,
@@ -683,7 +712,23 @@
     }
 
     function normalizeRemotePayload(payload) {
-        if (!payload || payload.apiVersion !== 2 || !Array.isArray(payload.items) || !Array.isArray(payload.projects)) return null;
+        if (!payload || payload.ok === false) return null;
+        if (Array.isArray(payload.catalog) && Array.isArray(payload.objects)) {
+            const items = payload.catalog.map(normalizeItem).filter(Boolean);
+            const projects = payload.objects.map((project, index) => normalizeProject(project, index));
+            const projectByName = new Map(projects.map(project => [project.name, project.id]));
+            const itemByName = new Map(items.map(item => [item.name, item.id]));
+            const history = Array.isArray(payload.history) ? payload.history.map((entry, index) =>
+                normalizeHistoryEntry({
+                    ...entry,
+                    objectId: entry.objectId || projectByName.get(String(entry.object || '')) || '',
+                    objectName: entry.objectName || entry.object,
+                    itemId: entry.itemId || itemByName.get(String(entry.name || '')) || ''
+                }, index)
+            ).filter(Boolean) : [];
+            return { items, projects, history };
+        }
+        if (payload.apiVersion !== 2 || !Array.isArray(payload.items) || !Array.isArray(payload.projects)) return null;
         return {
             items: payload.items.map(normalizeItem).filter(Boolean),
             projects: payload.projects.map(normalizeProject),
@@ -705,9 +750,10 @@
         const imported = rows.map((row, index) => normalizeItem({
             id: row.id || `item-${index + 2}`,
             name: row.name,
-            price: row.price
+            price: row.price,
+            unit: row.unit
         }, index)).filter(Boolean);
-        legacyCatalog = imported.map(item => ({ id: item.id, name: item.name, price: item.price }));
+        legacyCatalog = imported.map(item => ({ id: item.id, name: item.name, unit: item.unit, price: item.price }));
         if (!hadLocalState) state.items = imported;
         else {
             const items = new Map(state.items.map(item => [item.id, item]));
@@ -776,7 +822,6 @@
             setBanner('', '');
             saveLocalState();
             render();
-            queueRemoteSave(null);
         } catch (error) {
             apiReady = false;
             legacyApiReady = false;
@@ -906,7 +951,11 @@
     });
     document.getElementById('item-form').addEventListener('submit', event => {
         event.preventDefault();
-        saveItem(document.getElementById('item-name').value, document.getElementById('item-price').value);
+        saveItem(
+            document.getElementById('item-name').value,
+            document.getElementById('item-price').value,
+            document.getElementById('item-unit').value
+        );
     });
     document.getElementById('item-cancel').addEventListener('click', resetItemForm);
     document.getElementById('receipt-button').addEventListener('click', createReceipt);

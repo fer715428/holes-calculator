@@ -81,11 +81,13 @@ For a more complex adaptation, move additional business rules into the config, s
 
 ## Google Sheets integration
 
-The app works without a network connection to Sheets and keeps its state locally. To synchronize all objects and price edits between devices, update the deployed Apps Script to the API below. The app requests `?type=app` and expects JSON with `apiVersion: 2`; an older endpoint's array response is still read as the default object, and its original `{ row, count, delta }` POST continues syncing counts for that object. New objects and price-list edits stay local until the v2 script is deployed. The new script also serves the old default GET/history and POST formats for older app versions.
+The app works without a network connection to Sheets and keeps its state locally. The configured Apps Script endpoint is requested with `?type=app` and returns `{ ok, action: "state", catalog, objects, history }`. Catalog rows use `id`, `name`, `unit`, and `price`; object rows use `id`, `name`, `note`, `archived`, `items` (an ID-to-quantity map), and `updatedAt`; history rows use `date`, `object`, `name`, `change`, and `total` (the resulting quantity). The app also accepts the older `apiVersion: 2` response and legacy array response.
 
-Back up the spreadsheet before replacing the script. It keeps the existing `prices` and `history` tabs, adds object/item columns, and creates `objects` and `catalog` tabs. Old four-column `prices` and `history` data are extended in place and assigned to `Объект А`.
+On user changes, writes are sent as `action: "saveState"` with `catalog` and `objects` arrays in the same shape, plus an optional `historyEntry` using `date`, `object`, `name`, `change`, and `total`. Object entries also include `status` (`Активный` or `Архив`) and the `archived` flag. The endpoint must implement this POST contract to sync changes; loading data does not trigger a write.
 
-Open **Extensions > Apps Script**, replace the old sample code, and deploy it as a **Web app**. Set **Execute as** to your account and **Who has access** to **Anyone** for a public GitHub Pages app. Choose **Deploy > Manage deployments > Edit > New version > Deploy**, then set the resulting `/exec` URL in `app-config.js`. Confirm that opening `<scriptUrl>?type=app` returns JSON containing `"apiVersion":2`.
+The spreadsheet uses the tabs `Прайс` (`ID`, `Наименование работ`, `Ед.`, `Цена с НДС 12%`), `Объекты` (`ID объекта`, `Название`, `Заметка`, `Статус`, `Позиции (JSON)`, `Обновлено`), and `История` (`Дата`, `Объект`, `Наименование`, `Изменение`, `Итоговое кол-во`). The endpoint translates these columns into the JSON fields above. Keep the endpoint URL in `app-config.js`; opening its `?type=app` URL should return JSON with `ok: true` and the three arrays.
+
+The following sample is an alternative standalone v2 Apps Script for a separate spreadsheet using its own English-named tabs and schema. It does not match the configured Russian-tab endpoint above.
 
 ```javascript
 const DEFAULT_OBJECT_ID = 'default-object';
@@ -324,7 +326,7 @@ function json(value) {
 
 The `prices` tab keeps the original first four columns (`name`, `price`, `count`, `total`) and adds `object`, `objectId`, `itemId`, `note`, and `updatedAt`. A separate `objects` tab stores object notes/archive state, `catalog` stores the shared price list, and `history` records the object with each change.
 
-The current public Apps Script endpoint has previously returned HTTP 403. If Sheets sync is unavailable, the Mini App still works with local storage; check the web-app access setting and redeploy the latest script version. A public Apps Script URL can expose and modify the linked spreadsheet, so do not use public deployment for confidential business data.
+If Sheets sync is unavailable, the Mini App still works with local storage; check the web-app access setting and redeploy the latest script version. A public Apps Script URL can expose and modify the linked spreadsheet, so do not use public deployment for confidential business data.
 
 ## Local testing
 

@@ -145,6 +145,7 @@ textarea.text-field { resize: vertical; }
 
 .item-form { display: grid; gap: 8px; padding: 13px; margin-bottom: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .form-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.catalog-form-row { grid-template-columns: minmax(0, 1fr) minmax(64px, .4fr) auto; }
 .text-button { min-height: 38px; justify-self: start; padding: 0 8px; background: transparent; color: var(--link); }
 .empty-state { padding: 22px 14px; color: var(--hint); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); text-align: center; font-size: 14px; line-height: 1.5; }
 
